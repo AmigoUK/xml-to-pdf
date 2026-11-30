@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet._
 
+## [0.8.0] — 2026-11-30
+
+### Added
+- **Unit conversion: a Units tab that rewrites an invoice XML into your base
+  units.** Suppliers invoice in `box`, `pkt` or `roll`; a program that imports
+  the XML and works in pieces, kilograms, metres or litres then needs every such
+  line recalculated by hand. The tab lists each line whose unit is not a base
+  unit, takes a factor per line (`box = 12 szt`), shows the result as you type
+  (`25 box x 8.50` becomes `300 szt x 0.708333`) and saves a converted copy.
+- **Only the converted values change.** The copy is the supplier's file with
+  the quantity, unit and unit price of the converted lines replaced and every
+  other byte identical: declaration, encoding, namespaces, comments and
+  whitespace are untouched, so a strict importer that read the original reads
+  the copy. The original is never overwritten, and the copy is checked against
+  it before it is kept.
+- **Six decimals, no rounding of money.** Quantities and unit prices are
+  calculated exactly and written to at most six decimals. Net amounts, VAT and
+  invoice totals are the supplier's figures and are not rewritten; the tab notes
+  a line whose new quantity x price no longer rounds to its net amount.
+- **Base units are a setting** (Options tab, default `l, m, kg, szt`), kept in
+  `settings.json` beside the application.
+- **Factors are remembered per product.** A factor is stored for the supplier,
+  product code and source unit in `unit_factors.json`, and filled in the next
+  time that product appears. Remembered factors are shown for review, never
+  applied unseen.
+- **All "<unit>"** copies a line's factor into the other empty lines with the
+  same unit, for you to check: a box of 12 and a box of 24 share a unit.
+- `decimal_separator` on mapping profiles (`,` or `.`), saved and loaded with
+  the profile. Conversion reads numbers strictly with it and does nothing until
+  it is chosen: guessing would read `2,000` on a decimal-comma invoice as two
+  thousand. Grouping must come in threes, so a number that does not fit the
+  chosen separator (`8.50` under a decimal comma) blocks its line. The bundled `configs/*.json` are untouched and load as "not set".
+- `units.py`, `xml_rewrite.py` and `gui_units.py`.
+
+### Changed
+- `NameAllocator.allocate()` takes an optional extension (default `.pdf`).
+  PDF naming is unchanged.
+
 ## [0.7.0] — 2026-10-22
 
 ### Added
@@ -307,7 +345,8 @@ entry covers the audit fixes applied on top of it.
   payloads are therefore unreachable regardless of the Python/expat version,
   rather than relying on the runtime's own amplification limits.
 
-[Unreleased]: https://github.com/AmigoUK/xml-to-pdf/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/AmigoUK/xml-to-pdf/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.8.0
 [0.7.0]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.7.0
 [0.6.2]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.6.2
 [0.6.1]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.6.1
