@@ -328,3 +328,60 @@ def test_a_factor_file_that_cannot_be_written_is_reported_as_such(tmp_path):
     assert "SAVED: True" in out, out
     assert "not remembered" in out.lower(), out
     assert (tmp_path / "out.xml").is_file()
+
+
+LAYOUT = textwrap.dedent("""
+    tab.set_separator(".")
+    app.tabview.set("Units")
+    for row in tab.rows:
+        row.factor_var.set("12")
+
+    def measure(width):
+        app.geometry(f"{width}x720")
+        for _ in range(8):
+            app.update()
+        table = tab.table
+        edge = max(w.winfo_x() + w.winfo_width()
+                   for row in tab.rows for w in row.widgets if w.winfo_ismapped())
+        return table.winfo_width(), edge, tab.rows[0].description_label.winfo_width()
+""")
+
+
+def test_the_description_is_shown_in_full(tmp_path):
+    """Reported: a truncated description hid which product the row was."""
+    out = run("""
+        tab.set_separator(".")
+        print("FULL:", all(r.description_label.cget("text") == r.line.name
+                           for r in tab.rows))
+        print("LONGEST:", max(len(r.line.name) for r in tab.rows))
+    """, EXAMPLE, tmp_path)
+    assert "FULL: True" in out, out
+    assert int(out.split("LONGEST:")[1]) > 20, "the fixture no longer has a long name"
+
+
+@pytest.mark.parametrize("width", [800, 920, 1400])
+def test_the_rows_fit_the_window_at_any_width(tmp_path, width):
+    """Reported: the columns ignored the window, so the right-hand ones were
+    cut off when it was narrow and the table sat in a corner when it was wide."""
+    out = run(LAYOUT + textwrap.dedent(f"""
+        table, edge, description = measure({width})
+        print("TABLE:", table, "EDGE:", edge)
+    """), EXAMPLE, tmp_path)
+    table, edge = (int(out.split(key)[1].split()[0]) for key in ("TABLE:", "EDGE:"))
+    assert edge <= table, f"rows run {edge - table}px past the table at {width}px"
+
+
+def test_a_wider_window_gives_the_description_more_room(tmp_path):
+    out = run(LAYOUT + textwrap.dedent("""
+        print("NARROW:", measure(800)[2])
+        print("WIDE:", measure(1400)[2])
+        # Long names wrap instead of being cut, so a narrow row is taller.
+        app.geometry("800x720")
+        for _ in range(8):
+            app.update()
+        tallest = max(r.description_label.winfo_height() for r in tab.rows)
+        print("WRAPPED:", tallest > 30)
+    """), EXAMPLE, tmp_path)
+    narrow, wide = (int(out.split(key)[1].split()[0]) for key in ("NARROW:", "WIDE:"))
+    assert wide > narrow + 200, out
+    assert "WRAPPED: True" in out, out

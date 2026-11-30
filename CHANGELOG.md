@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet._
 
+## [0.8.1] — 2026-11-30
+
+### Fixed
+- **The Units tab now fits the window, and shows each description in full.**
+  The columns had fixed widths, so they ignored the window: the table sat in
+  the left of a wide window, and a description was cut at 20 characters, which
+  did not say which of two similarly named products a row was. The description
+  column now takes the space the other columns leave and wraps onto further
+  lines when the window is narrow.
+
 ## [0.8.0] — 2026-11-30
 
 ### Added
@@ -345,7 +355,8 @@ entry covers the audit fixes applied on top of it.
   payloads are therefore unreachable regardless of the Python/expat version,
   rather than relying on the runtime's own amplification limits.
 
-[Unreleased]: https://github.com/AmigoUK/xml-to-pdf/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/AmigoUK/xml-to-pdf/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.8.1
 [0.8.0]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.8.0
 [0.7.0]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.7.0
 [0.6.2]: https://github.com/AmigoUK/xml-to-pdf/releases/tag/v0.6.2

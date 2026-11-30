@@ -28,6 +28,10 @@ NO_RESULT = "—"
 DRIFT_LIMIT = Decimal("0.005")
 MUTED = ("gray40", "gray65")
 WARNING = "#CC7722"
+DESCRIPTION_COLUMN = 1
+# Narrower than this and a name becomes a column of single words.
+MIN_DESCRIPTION_WIDTH = 120
+CELL_PADX = 4
 
 
 class UnitRow:
@@ -55,8 +59,13 @@ class UnitRow:
         cell = dict(padx=4, pady=2, sticky="w")
 
         ctk.CTkLabel(parent, text=line.code or "—").grid(row=grid_row, column=0, **cell)
-        name = line.name if len(line.name) <= 20 else line.name[:19] + "…"
-        ctk.CTkLabel(parent, text=name).grid(row=grid_row, column=1, **cell)
+        # In full, wrapped: a name cut at 20 characters did not say which of
+        # two similar products the row was. UnitsTab sets the wrap width.
+        self.description_label = ctk.CTkLabel(
+            parent, text=line.name, anchor="w", justify="left",
+            wraplength=tab.description_wrap)
+        self.description_label.grid(row=grid_row, column=DESCRIPTION_COLUMN,
+                                    padx=CELL_PADX, pady=2, sticky="ew")
         self.quantity_label = ctk.CTkLabel(parent, text=self._as_read(line.quantity_text))
         self.quantity_label.grid(row=grid_row, column=2, **cell)
         self.price_label = ctk.CTkLabel(parent, text=self._as_read(line.unit_price_text))
@@ -216,6 +225,12 @@ class UnitsTab:
 
         self.table = ctk.CTkScrollableFrame(frame)
         self.table.pack(fill="both", expand=True, pady=6)
+        # The description takes whatever the other columns leave, and wraps
+        # to it. Fixed widths cut the right-hand columns off in a narrow
+        # window and left the table in a corner of a wide one.
+        self.description_wrap = MIN_DESCRIPTION_WIDTH
+        self.table.grid_columnconfigure(DESCRIPTION_COLUMN, weight=1)
+        self.table.bind("<Configure>", lambda _e: self._fit_description(), add="+")
         for column, heading in enumerate(self.HEADINGS):
             ctk.CTkLabel(self.table, text=heading, font=ctk.CTkFont(weight="bold")).grid(
                 row=0, column=column, padx=4, pady=(0, 4), sticky="w")
@@ -288,6 +303,7 @@ class UnitsTab:
                 row.factor_var.set(kept[0])
             self.rows.append(row)
         self._tidy_apply_buttons()
+        self._fit_description()
 
         self.summary_label.configure(text=self._summary(analysis))
         if any(not row.line.problem for row in self.rows):
@@ -310,6 +326,24 @@ class UnitsTab:
             text += ("\nChoose the decimal separator below first: without it "
                      "2,000 could be two or two thousand.")
         return text
+
+    def _fit_description(self) -> None:
+        """Wrap the descriptions to the width the other columns leave free."""
+        table = self.table
+        table.update_idletasks()
+        columns, _rows = table.grid_size()
+        others = sum(
+            max((w.winfo_reqwidth() for w in table.grid_slaves(column=column)), default=0)
+            + 2 * CELL_PADX
+            for column in range(columns) if column != DESCRIPTION_COLUMN)
+        free = table.winfo_width() - others - 2 * CELL_PADX
+        # CTkLabel scales wraplength itself; winfo_* are real pixels.
+        wrap = max(MIN_DESCRIPTION_WIDTH, int(free / table._get_widget_scaling()))
+        if wrap == self.description_wrap:
+            return  # wrapping changes the height, which fires <Configure> again
+        self.description_wrap = wrap
+        for row in self.rows:
+            row.description_label.configure(wraplength=wrap)
 
     def _tidy_apply_buttons(self) -> None:
         """Hide "Apply to all" where no other line shares the unit."""
