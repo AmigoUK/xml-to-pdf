@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # Project Overview
 
 Converts XML invoices into print-ready A4 PDFs: a paginated items table, a
@@ -42,6 +46,91 @@ release run marked cancelled, so it was removed in v0.6.2.
 **reportlab spans a major version on purpose.** `>=4.0` means users get 5.x;
 run the suite against both before trusting a rendering change.
 
+# Commands
+
+Use `python3` where the system has no `python` alias (Debian/Ubuntu).
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+
+python3 -m pytest tests/ -q                       # whole suite, ~15 s
+python3 -m pytest tests/test_gs1.py -q            # one file
+python3 -m pytest tests/test_gs1.py::test_parentheses_are_stripped_and_fnc1_is_prefixed
+python3 -m pytest tests/ -q -m "not gui"          # skip the window-driving tests
+python3 -m pytest tests/ -q -rs                   # list every skip and its reason
+
+python3 xml_invoice_to_pdf.py example_invoice.xml # CLI, writes example_invoice.pdf
+python3 xml_invoice_to_pdf.py                     # no arguments (or --gui) opens the GUI
+python3 xml_invoice_to_pdf.py invoices/ --output-dir out --dry-run   # planned names only
+
+python3 scripts/fetch_fonts.py fonts              # DejaVu Sans into ./fonts (gitignored)
+pyinstaller --clean --noconfirm xml-to-pdf.spec   # -> dist/xml-to-pdf
+```
+
+There is no linter or formatter configured.
+
+**A green run is not proof the GUI was tested.** Every optional dependency
+skips rather than fails: without `customtkinter` installed all `gui` tests
+skip, without system DejaVu Sans the render tests skip, and likewise for
+`pdftotext` and `zbarimg`. Check the skip count (`-rs`) before trusting a
+change to `gui.py` or the renderer. GUI tests wrap themselves in
+`xvfb-run -a` when `DISPLAY` is unset; do not add it yourself.
+
+`*.pdf` is gitignored, so PDFs generated while trying things out never show up
+in `git status`.
+
+# Architecture
+
+One pipeline, three front ends:
+
+```
+XML ──► InvoiceData(xml, header_xpath, item_xpath)      xml_parser.py
+            │   namespaces stripped, so tags are bare names
+            ▼
+        MappingConfig: slot ──► tag name                mapping.py
+            ▼
+        xml_to_pdf(): measure pass ──► draw pass         pdf_renderer.py
+```
+
+- **`xml_to_pdf()` is the only way a PDF gets made.** The CLI loop, `batch.py`
+  and the GUI's worker threads all call it. It works on a copy of the config
+  (invariant 8), and `include_barcodes=None` / `font_dir=None` mean "keep what
+  the config says" — pass a value only to override.
+- **Two passes, because the footer prints `Page X of Y`.**
+  `_count_content_pages()` runs the layout without drawing so the total is
+  known before the first page is emitted. It and `draw_content_pages()` must
+  make the same pagination decisions; that is what invariant 1 protects.
+- **Two ways to get a `MappingConfig`.** A JSON profile (`load_config`, found
+  by name or path via `resolve_config_path`), or the GUI's discovery chain:
+  `discover_fields()` → `DiscoveredSchema` → `auto_match_fields()` →
+  `resolve_xpaths()`, where XPaths discovered in the loaded document win over
+  the selected profile's, and the profile's over the defaults.
+- **CLI dispatch** (`xml_invoice_to_pdf.py`): no inputs or `--gui` → GUI;
+  `--output-dir` → folder mode through `plan_batch`/`run_batch`; otherwise a
+  plain per-file loop that ignores any `filename_pattern` on the profile, so
+  pre-0.7 scripts behave as before. `maybe_reexec_in_venv()` runs at import
+  time, before the other imports, and re-executes under `./.venv` if present.
+- **Batch is plan-then-run.** `plan_batch` decides every output name up front
+  (`naming.NameAllocator`: sanitised, case-insensitively unique, never
+  overwriting) so the CLI's `--dry-run` and the GUI's preview show exactly what
+  a run will write. `batch.py` imports no GUI code; progress, stop and
+  per-file results are callbacks.
+- **GUI threading.** Rendering runs in daemon threads; results return to Tk
+  only through `self.after(0, ...)`. That needs a running `mainloop()`, which
+  is why GUI tests pump the real main loop instead of calling `app.update()`.
+- **Source vs frozen** is decided in `paths.py` alone (`is_frozen()`): bundled
+  read-only resources come from `resource_dir()`, user-saved profiles go next
+  to the executable (`writable_config_dir()`). Nothing else should look at
+  `sys.frozen` or build font/config paths by hand.
+- **Unit conversion is a second, separate output** (GUI only). `units.py`
+  reads the invoice through the same XPaths and slots as the renderer, and
+  `xml_rewrite.py` writes a copy with only quantity, unit and unit price
+  replaced. `settings.json` and `unit_factors.json` live in `paths.app_dir()`,
+  deliberately outside `configs/`, where every `*.json` is listed as a profile.
+- **Fonts.** DejaVu Sans Regular and Bold are required, the italic faces are
+  optional. Test fixtures deliberately provide only the two required faces, as
+  Debian's `fonts-dejavu-core` does, so code must not assume the italics exist.
+
 # Naming & Coding Conventions
 
 **Layout.** Flat modules at the repo root — no package directory. They import
@@ -63,7 +152,10 @@ in one deliberate change, not as something to drift into halfway.
 | `naming.py` | Name patterns, sanitising, collision-free PDF names |
 | `batch.py` | Batch planning and running, shared by CLI and GUI |
 | `mapping.py` | Slots, `MappingConfig`, auto-matching, JSON profiles |
+| `units.py` | Unit conversion: strict number reading, arithmetic, settings, remembered factors, invoice analysis |
+| `xml_rewrite.py` | Byte-span substitution in the original XML, and its self-check |
 | `gui.py` | CustomTkinter window |
+| `gui_units.py` | The Units tab |
 | `preview.py` | PDF → image for the preview tab |
 | `paths.py` | Font/config lookup, source vs frozen bundle |
 | `__about__.py` | Version and credit-footer content |
@@ -110,6 +202,12 @@ a bug:**
 7. *All 35 slots, in all seven profiles.* A test enforces it; an unmapped slot
    renders as a blank column.
 8. *Never mutate a caller's `MappingConfig`.* Batch runs share one object.
+9. *Conversion never guesses a number format.* `units.parse_decimal()` with the
+   profile's `decimal_separator`, not `parse_amount()`: the tolerant parser
+   reads `2,000` as two thousand, which would silently multiply a quantity.
+10. *A converted XML is never re-serialised.* Values are substituted in the
+    original bytes (`xml_rewrite.py`); `ElementTree.write` drops comments and
+    renames namespace prefixes, and the importing program is strict.
 
 **Tests.** `pytest`, in `tests/`, one file per concern. Assert on the real
 artifact, not on internals: word bounding boxes via `pdftotext -bbox`, barcodes

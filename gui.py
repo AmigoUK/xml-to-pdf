@@ -11,7 +11,7 @@ import os
 import sys
 
 from __about__ import SEPARATOR, footer_segments
-from paths import config_dirs, maybe_reexec_in_venv, writable_config_dir
+from paths import config_dirs, maybe_reexec_in_venv, settings_path, writable_config_dir
 
 maybe_reexec_in_venv()
 
@@ -31,6 +31,8 @@ from mapping import (
 from pdf_renderer import xml_to_pdf
 from batch import collect_xml_files, header_values, plan_batch, run_batch
 from naming import NAME_FIELDS, PatternError, build_stem, validate_pattern
+from units import FactorStore, Settings, clean_base_units, load_settings, save_settings
+from gui_units import UnitsTab
 from preview import HAS_PYMUPDF, HAS_PIL, render_pdf_page, get_page_count, open_in_viewer
 
 # Where new profiles are saved; config_dirs() is what gets listed.
@@ -73,10 +75,22 @@ class App(ctk.CTk):
         self._batch_running = False
         self._close_requested = False
 
+        # Unit conversion state. Also created before the tabs: the Units tab
+        # analyses with them and _build_config() reads the separator.
+        self.decimal_separator_var = ctk.StringVar(value="")
+        self.settings_file = settings_path()
+        self.settings: Settings = load_settings(self.settings_file)
+        self.factor_store = FactorStore()
+
         self._build_top_bar()
         self._build_tabs()
         self._build_bottom_bar()
         self._build_footer()
+
+        # A damaged state file is ignored, not overwritten; say so once.
+        problems = [e for e in (self.settings.error, self.factor_store.error) if e]
+        if problems:
+            self.status_label.configure(text="; ".join(problems))
 
         self.protocol("WM_DELETE_WINDOW", self._on_closing)
 
@@ -125,18 +139,25 @@ class App(ctk.CTk):
     # ── Tabs ────────────────────────────────────────────
 
     def _build_tabs(self):
-        self.tabview = ctk.CTkTabview(self)
+        self.tabview = ctk.CTkTabview(self, command=self._on_tab_changed)
         self.tabview.pack(fill="both", expand=True, padx=12, pady=8)
 
         self.tab_mapping = self.tabview.add("Field Mapping")
         self.tab_options = self.tabview.add("Options")
         self.tab_preview = self.tabview.add("Preview")
         self.tab_batch = self.tabview.add("Batch")
+        self.tab_units = self.tabview.add("Units")
 
         self._build_mapping_tab()
         self._build_options_tab()
         self._build_preview_tab()
         self._build_batch_tab()
+        self.units_tab = UnitsTab(self.tab_units, self)
+
+    def _on_tab_changed(self):
+        # The mapping may have been edited on another tab since the last look.
+        if self.tabview.get() == "Units":
+            self.units_tab.refresh()
 
     # ── Field Mapping tab ───────────────────────────────
 
@@ -312,6 +333,36 @@ class App(ctk.CTk):
         ctk.CTkOptionMenu(theme_frame, variable=self.theme_var,
                           values=["System", "Dark", "Light"],
                           command=self._on_theme_changed).pack(side="left", padx=6)
+
+        # Base units for the Units tab
+        units_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        units_frame.pack(fill="x", pady=8)
+        ctk.CTkLabel(units_frame, text="Base units:").pack(side="left")
+        self.base_units_var = ctk.StringVar(value=", ".join(self.settings.base_units))
+        ctk.CTkEntry(units_frame, textvariable=self.base_units_var, width=260).pack(side="left", padx=6)
+        ctk.CTkButton(units_frame, text="Save", width=80,
+                      command=lambda: self._set_base_units(
+                          self.base_units_var.get().split(","))).pack(side="left")
+        ctk.CTkLabel(frame, text="Comma-separated. Invoice lines in any other unit are "
+                                 "listed on the Units tab for conversion.",
+                     text_color="gray").pack(anchor="w")
+
+    def _set_base_units(self, units: list[str]):
+        """Replace the base units, save them, and re-check the loaded invoice."""
+        try:
+            cleaned = clean_base_units(units)
+        except ValueError as e:
+            self.base_units_var.set(", ".join(self.settings.base_units))
+            self.status_label.configure(text=f"Base units not changed: {e}")
+            return
+        self.settings = Settings(cleaned)
+        self.base_units_var.set(", ".join(cleaned))
+        try:
+            save_settings(self.settings, self.settings_file)
+            self.status_label.configure(text=f"Base units saved: {', '.join(cleaned)}")
+        except OSError as e:
+            self.status_label.configure(text=f"Base units could not be saved: {e}")
+        self.units_tab.refresh()
 
     def _browse_font_dir(self):
         d = filedialog.askdirectory(title="Select font directory")
@@ -803,6 +854,9 @@ class App(ctk.CTk):
             self.discovered = {"header": schema.header_tags, "item": schema.item_tags}
         except Exception as e:
             self._load_error = str(e)
+            # Before the status line: refresh() must not leave the previous
+            # invoice's rows up under the new file's name.
+            self.units_tab.refresh(keep_typed=False)
             self.status_label.configure(text=f"XML error: {e}")
             return False
 
@@ -812,6 +866,9 @@ class App(ctk.CTk):
         # Smart auto-matching
         matched, reasons = auto_match_fields(schema)
         self._apply_auto_match(matched, reasons)
+        # Opening a file starts clean even when it is the same path: the file
+        # may have been replaced, and typed factors belong to the old lines.
+        self.units_tab.refresh(keep_typed=False)
         return True
 
     def _build_config(self) -> MappingConfig:
@@ -836,6 +893,7 @@ class App(ctk.CTk):
             header_xpath=header_xpath,
             item_xpath=item_xpath,
             filename_pattern=self.pattern_var.get().strip(),
+            decimal_separator=self.decimal_separator_var.get(),
         )
 
     def _suggested_filename(self, config: MappingConfig) -> str:
@@ -975,8 +1033,10 @@ class App(ctk.CTk):
         self.barcodes_var.set(config.include_barcodes)
         self.font_dir_var.set(config.font_dir or "")
         self.pattern_var.set(config.filename_pattern or "")
+        self.decimal_separator_var.set(config.decimal_separator or "")
 
         self._apply_profile_mappings(config)
+        self.units_tab.refresh()
 
         self.status_label.configure(text=f"Loaded config: {value}")
 

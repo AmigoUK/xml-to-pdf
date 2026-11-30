@@ -149,3 +149,24 @@ def test_filename_pattern_round_trips(tmp_path):
 def test_shipped_profiles_have_no_pattern():
     for f in CONFIG_FILES:
         assert load_config(f).filename_pattern == ""
+
+
+# ── decimal_separator ────────────────────────────────────────
+
+def test_decimal_separator_round_trips(tmp_path):
+    path = str(tmp_path / "p.json")
+    save_config(path, MappingConfig(decimal_separator=","))
+    assert load_config(path).decimal_separator == ","
+
+
+@pytest.mark.parametrize("name", CONFIG_NAMES)
+def test_a_profile_without_the_key_loads_as_not_set(name):
+    """The bundled profiles are protected, so they must work without the key."""
+    cfg = load_config(os.path.join(CONFIGS_DIR, f"{name}.json"))
+    assert cfg.decimal_separator == ""
+
+
+def test_an_unknown_separator_loads_as_not_set(tmp_path):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps({"name": "x", "decimal_separator": ";"}), encoding="utf-8")
+    assert load_config(str(path)).decimal_separator == ""

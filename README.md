@@ -18,6 +18,8 @@ A Python tool for exporting XML invoice files to professionally formatted PDF do
 - Batch conversion of a folder (or a selection) of invoices, with PDF names built from
   invoice fields such as the period, invoice number and supplier — see
   [Batch conversion and file naming](#batch-conversion-and-file-naming)
+- Unit conversion: rewrite an invoice XML so every line is in one of your base units,
+  changing nothing else in the file — see [Converting units](#converting-units)
 
 ## Download
 
@@ -295,6 +297,57 @@ python xml_invoice_to_pdf.py invoices/ --output-dir out --config configs/mine.js
 Without `--output-dir` the CLI behaves exactly as before: each PDF is written next
 to its XML (or to `-o` for a single file), even if the profile has a pattern.
 
+## Converting units
+
+Suppliers invoice in `box`, `pkt` or `roll`. If the program you import invoices
+into works in pieces, kilograms, metres or litres, every such line has to be
+recalculated. The **Units** tab does that and saves a converted copy of the XML.
+
+1. **Set your base units** once, on the **Options** tab (default `l, m, kg, szt`).
+2. **Open the invoice** and go to the **Units** tab. It lists every line whose
+   unit is not a base unit.
+3. **Choose the decimal separator** this supplier uses (`,` or `.`). Nothing can
+   be converted until you do: without it `2,000` could be two or two thousand.
+   Where a quantity or price could be taken either way, the tab shows how it was
+   read (`2,000 → 2`); a number that does not fit the chosen separator (`8.50`
+   under a decimal comma) blocks its line instead of being guessed. Press
+   **Save Config** to keep the choice with the supplier's profile.
+4. **Type a factor** per line and pick the base unit, e.g. `box = 12 szt`:
+
+   ```
+   before:  25 box  x 8.50      = 212.50
+   after:   300 szt x 0.708333  = 212.50
+   ```
+
+   **All "box"** copies the factor into the other *empty* `box` lines for you
+   to check — a box of 12 and a box of 24 share a unit.
+5. **Save XML...** writes `<name>_converted.xml`. Lines left without a factor
+   are written unchanged, after a confirmation.
+
+What the converted file is:
+
+- **The supplier's file with only the converted values replaced** — quantity,
+  unit and unit price of the lines you converted. Encoding, namespaces, comments
+  and whitespace are byte-for-byte the original's, so a program that reads the
+  supplier's format reads the copy.
+- **Six decimals at most**, in the supplier's own number format. Net amounts,
+  VAT and totals are not recalculated; a note appears on a line whose new
+  quantity x price no longer rounds to its net amount.
+- **Never the original.** The source file is not modified, and the copy is
+  compared against it before it is kept.
+
+Factors are remembered per supplier (VAT number), product code and source unit,
+and are filled in the next time that product appears — shown for review, not
+applied unseen. Untick **Remember factors for these products** to skip that.
+
+Two files hold this state, beside the executable (or in the project folder when
+running from source): `settings.json` (base units) and `unit_factors.json`
+(remembered factors). Delete either to start again.
+
+The quantity, unit and unit price fields must all be mapped (Field Mapping
+tab) before a line can be converted. Unit conversion is available in the GUI
+only, one invoice at a time.
+
 ## Screenshots
 
 ### GUI — Field Mapping
@@ -471,8 +524,11 @@ pdf_renderer.py        — PDF drawing, pagination, amount parsing, GS1-128 enco
 xml_parser.py          — XML invoice parsing and field discovery
 naming.py              — Name patterns, sanitising, collision-free PDF names
 batch.py               — Batch planning and running (shared by CLI and GUI)
+units.py               — Unit conversion: strict numbers, factors, settings
+xml_rewrite.py         — Writes the converted XML, changing only the chosen values
 mapping.py             — Field mapping configuration and auto-matching
 gui.py                 — CustomTkinter GUI
+gui_units.py           — The GUI's Units tab
 preview.py             — PDF preview helper
 __about__.py           — Version constant
 paths.py               — Font/config lookup, from source or a frozen bundle

@@ -13,3 +13,7 @@ build/
 dist/
 fonts/
 *.manifest
+
+# Per-installation state of the unit converter
+settings.json
+unit_factors.json

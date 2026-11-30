@@ -124,3 +124,10 @@ def test_parse_period_accepts_unpadded_european_dates(text, expected):
 
 def test_reserved_name_check_runs_after_leading_dots_go():
     assert build_stem("{invoice_number}", {"invoice_number": ".con"})[0] == "con_"
+
+
+def test_allocator_can_hand_out_other_extensions(tmp_path):
+    alloc = NameAllocator(str(tmp_path))
+    assert alloc.allocate("a", ".xml") == "a.xml"
+    assert alloc.allocate("a", ".xml") == "a_2.xml"
+    assert alloc.allocate("a") == "a.pdf"

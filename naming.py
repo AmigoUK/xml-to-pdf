@@ -162,7 +162,7 @@ def finalize_stem(stem: str) -> str:
 # ── Allocation ────────────────────────────────────────────────────
 
 class NameAllocator:
-    """Hand out ``.pdf`` names that never overwrite anything.
+    """Hand out file names (``.pdf`` unless told otherwise) that never overwrite anything.
 
     Comparison is case-insensitive because Windows and default macOS volumes
     treat ``A.pdf`` and ``a.pdf`` as one file. The folder is snapshotted once
@@ -176,10 +176,10 @@ class NameAllocator:
         if os.path.isdir(output_dir):
             self._taken = {n.lower() for n in os.listdir(output_dir)}
 
-    def allocate(self, stem: str) -> str:
+    def allocate(self, stem: str, extension: str = ".pdf") -> str:
         n = 1
         while True:
-            name = f"{stem}.pdf" if n == 1 else f"{stem}_{n}.pdf"
+            name = f"{stem}{extension}" if n == 1 else f"{stem}_{n}{extension}"
             if (name.lower() not in self._taken
                     and not os.path.exists(os.path.join(self._dir, name))):
                 self._taken.add(name.lower())

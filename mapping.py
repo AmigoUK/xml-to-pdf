@@ -236,6 +236,10 @@ class MappingConfig:
     # Output PDF name pattern for batch runs, e.g. "{period}_{invoice_number}".
     # Empty means "name the PDF after its XML file".
     filename_pattern: str = ""
+    # How this supplier writes numbers: "," or ".". Empty means "not set", and
+    # unit conversion refuses to run until it is: guessing reads "2,000" as two
+    # thousand on a decimal-comma invoice.
+    decimal_separator: str = ""
 
     def get(self, slot_id: str) -> str:
         """Return the XML tag mapped to a slot, or empty string if unmapped."""
@@ -413,4 +417,13 @@ def load_config(path: str) -> MappingConfig:
         header_xpath=data.get("header_xpath") or DEFAULT_HEADER_XPATH,
         item_xpath=data.get("item_xpath") or DEFAULT_ITEM_XPATH,
         filename_pattern=data.get("filename_pattern", ""),
+        decimal_separator=_clean_separator(data.get("decimal_separator", "")),
     )
+
+
+DECIMAL_SEPARATORS = (",", ".")
+
+
+def _clean_separator(value) -> str:
+    """Anything but "," or "." means not set, so a typo cannot be half-trusted."""
+    return value if value in DECIMAL_SEPARATORS else ""

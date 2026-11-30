@@ -97,6 +97,18 @@ def writable_config_dir() -> str:
     return os.path.join(app_dir(), "configs")
 
 
+def settings_path() -> str:
+    """Application settings (base units). Beside the executable, like saved
+    profiles, but not inside configs/: every *.json there is listed as a
+    mapping profile."""
+    return os.path.join(app_dir(), "settings.json")
+
+
+def unit_factors_path() -> str:
+    """Remembered unit-conversion factors, beside the settings file."""
+    return os.path.join(app_dir(), "unit_factors.json")
+
+
 def maybe_reexec_in_venv(project_dir: str | None = None, _exec=os.execv) -> None:
     """Re-run the current script under ./.venv if one exists and we are not in it.
 
